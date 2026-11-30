@@ -1,0 +1,54 @@
+# Mantém o projeto Supabase ativo: o plano gratuito pausa o banco depois de
+# alguns dias sem uso. Uma vez por dia este workflow faz uma consulta de leitura
+# (a mesma que o site faz ao abrir) usando a URL e a chave pública de js/config.js.
+# Não usa senha nem segredo, e não cria commits.
+name: Manter Supabase ativo
+
+on:
+  schedule:
+    - cron: "17 9 * * *" # todo dia às 09:17 UTC (06:17 em Brasília)
+  workflow_dispatch: # permite rodar na mão em Actions → "Run workflow"
+  push:
+    branches: [main]
+    paths: [".github/workflows/manter-supabase-ativo.yml"]
+
+permissions:
+  contents: read
+  actions: write # para o passo que mantém o próprio agendamento ligado
+
+jobs:
+  consultar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/config.js
+          sparse-checkout-cone-mode: false
+
+      - name: Consultar o Supabase (leitura pública)
+        run: |
+          URL=$(sed -n 's/.*SUPABASE_URL *= *"\([^"]*\)".*/\1/p' js/config.js)
+          KEY=$(sed -n 's/.*SUPABASE_ANON_KEY *= *"\([^"]*\)".*/\1/p' js/config.js)
+          test -n "$URL" && test -n "$KEY" || { echo "URL/chave não encontradas em js/config.js"; exit 1; }
+          for tentativa in 1 2 3; do
+            STATUS=$(curl -sS -o resposta.json -w '%{http_code}' \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+              "$URL/rest/v1/tipo_vaga?select=descricao,valor_hora&order=id")
+            echo "Tentativa $tentativa: HTTP $STATUS"
+            if [ "$STATUS" = "200" ]; then
+              echo "Supabase respondeu: $(cat resposta.json)"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Supabase não respondeu com 200 (último HTTP $STATUS). Veja se o projeto foi pausado."
+          exit 1
+
+      # O GitHub desliga workflows agendados de repositórios sem atividade há 60 dias.
+      # Reativar pela API a cada execução mantém o agendamento ligado sem criar commits.
+      - name: Manter o agendamento ligado
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/manter-supabase-ativo.yml/enable" && echo "Agendamento confirmado"
