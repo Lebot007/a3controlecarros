@@ -634,13 +634,23 @@ h1 {
     overflow: hidden;
 }
 
+/* Os números nunca são cortados: se não couberem, quebram linha. */
 .card-mini span {
     display: block;
     font-size: clamp(1.05rem, 1.9vw, 1.5rem);
     font-weight: 900;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+/* Faturamento ocupa a linha inteira: o valor aparece completo
+   mesmo quando passa de milhares de reais. */
+.card-mini.card-faturamento {
+    grid-column: 1 / -1;
+}
+
+.card-mini.card-faturamento span {
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .card-mini small {

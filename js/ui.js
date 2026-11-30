@@ -71,9 +71,20 @@ export function setVelocidade(v) {
     });
 }
 
+// 42 min · 1 h 05 min · 686 h 03 min
+export function formatarMinutos(min) {
+    const m = Math.max(0, Math.round(Number(min) || 0));
+    if (m < 60) return `${m} min`;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
 /* ---------- tipo de vaga e tarifa ---------- */
 
-const brl = v => `R$ ${Number(v).toFixed(2).replace(".", ",")}`;
+// R$ 1.234,56 (com separador de milhar); espaço comum no lugar do
+// espaço não separável para sair igual na tela e no PDF.
+const brl = v => Number(v || 0)
+    .toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    .replace(/\u00a0/g, " ");
 
 // "6 · PCD"
 export function rotuloVaga(vaga) {
@@ -272,7 +283,7 @@ export function atualizarRelatorio(regs) {
     els.total.textContent = total;
     els.estacionados.textContent = estacionados;
     els.saidas.textContent = saidas;
-    els.tempoMedio.textContent = `${media} min`;
+    els.tempoMedio.textContent = formatarMinutos(media);
     if (els.faturamento) els.faturamento.textContent = brl(faturamento);
 
     els.vazio.classList.toggle("oculto", total > 0);
@@ -356,7 +367,7 @@ export function exportarPDF(regs, sessao, vagas) {
     doc.text(`• Veículos registrados: ${total}`, 18, 43);
     doc.text(`• Estacionados no momento: ${est}`, 18, 49);
     doc.text(`• Saídas concluídas: ${saidas}`, 18, 55);
-    doc.text(`• Tempo médio de permanência: ${media} min`, 18, 61);
+    doc.text(`• Tempo médio de permanência: ${formatarMinutos(media)}`, 18, 61);
     doc.text(`• Faturamento total (SUM valor_cobrado): ${brl(faturamento)}`, 18, 67);
     doc.text(`• Cor mais frequente (GROUP BY): ${frequencia(regs, r => r.veiculo?.cor ?? "—")}`, 18, 73);
     doc.text(`• Vaga mais utilizada (GROUP BY): ${frequencia(regs, r => rotuloVaga(r.vaga))}`, 18, 79);
