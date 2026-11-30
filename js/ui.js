@@ -299,23 +299,31 @@ export function atualizarRelatorio(regs) {
         const cliente = r.veiculo?.cliente?.nome ?? "—";
         const atendente = r.funcionario?.nome ?? "—";
         const vaga = rotuloVaga(r.vaga);
-        const valor = textoValor(r);
+        const saiu = r.status === "SAIU";
+        const isenta = saiu && Number(r.valor_cobrado) === 0 && Number(r.vaga?.tipo?.valor_hora) === 0;
+        const valor = r.valor_cobrado === null || r.valor_cobrado === undefined ? "—" : brl(r.valor_cobrado);
 
+        // 4 colunas de duas linhas: cabe no painel lateral sem rolagem lateral
+        // (o PDF exportado continua com uma coluna para cada dado)
         return `
             <tr class="${nova ? "linha-nova" : ""}">
-                <td>${placa}</td>
-                <td><span class="cor-dot dot-${cor}"></span>${cor}</td>
-                <td>${cliente}</td>
-                <td>${atendente}</td>
-                <td>${vaga}</td>
-                <td>${formatarHora(r.hora_entrada)}</td>
-                <td>${r.hora_saida ? formatarHora(r.hora_saida) : "—"}</td>
-                <td>${r.tempo_minutos !== null ? r.tempo_minutos + " min" : "—"}</td>
-                <td>${valor}</td>
                 <td>
-                    <span class="status-pill ${r.status === "SAIU" ? "status-saiu" : "status-estacionado"}">
-                        ${r.status === "SAIU" ? "Saiu" : "Estacionado"}
-                    </span>
+                    <strong>${placa}</strong>
+                    <small class="sub-linha"><span class="cor-dot dot-${cor}"></span>${cor} · ${cliente}</small>
+                </td>
+                <td>
+                    ${vaga}
+                    <small class="sub-linha">${atendente}</small>
+                </td>
+                <td>
+                    ${formatarHora(r.hora_entrada)} → ${saiu ? formatarHora(r.hora_saida) : "…"}
+                    <small class="sub-linha">${r.tempo_minutos !== null ? formatarMinutos(r.tempo_minutos) : "no pátio"}</small>
+                </td>
+                <td>
+                    <strong>${valor}</strong>${isenta ? ` <small class="isenta">isenta</small>` : ""}
+                    <small class="sub-linha">
+                        <span class="status-pill ${saiu ? "status-saiu" : "status-estacionado"}">${saiu ? "Saiu" : "Estacionado"}</span>
+                    </small>
                 </td>
             </tr>
         `;

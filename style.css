@@ -673,15 +673,35 @@ h1 {
 table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 640px;
 }
 
 th,
 td {
-    padding: 11px 14px;
+    padding: 9px 8px;
     text-align: left;
+    vertical-align: top;
+    font-size: 0.9rem;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    white-space: nowrap;
+}
+
+/* segunda linha de cada célula do relatório (cliente, atendente, tempo, status) */
+td .sub-linha {
+    display: block;
+    margin-top: 4px;
+    color: var(--texto-suave);
+    font-size: 0.78rem;
+    line-height: 1.3;
+}
+
+td .isenta {
+    color: var(--amarelo);
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+td .sub-linha .status-pill {
+    padding: 0.2rem 0.5rem;
+    font-size: 0.72rem;
 }
 
 thead th {
@@ -829,8 +849,18 @@ footer {
 
 @media (min-width: 1020px) {
     .area-principal {
-        grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+        grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr);
         align-items: start;
+    }
+
+    /* as 8 vagas sempre numa linha; o carro encolhe se a vaga ficar estreita */
+    .vagas {
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .vaga .carro {
+        width: min(76px, calc(100% - 8px));
     }
 
     .painel-controles {
