@@ -297,6 +297,7 @@ export function atualizarRelatorio(regs) {
         const placa = r.veiculo?.placa ?? "—";
         const cor = r.veiculo?.cor ?? "—";
         const cliente = r.veiculo?.cliente?.nome ?? "—";
+        const atendente = r.funcionario?.nome ?? "—";
         const vaga = rotuloVaga(r.vaga);
         const valor = textoValor(r);
 
@@ -305,6 +306,7 @@ export function atualizarRelatorio(regs) {
                 <td>${placa}</td>
                 <td><span class="cor-dot dot-${cor}"></span>${cor}</td>
                 <td>${cliente}</td>
+                <td>${atendente}</td>
                 <td>${vaga}</td>
                 <td>${formatarHora(r.hora_entrada)}</td>
                 <td>${r.hora_saida ? formatarHora(r.hora_saida) : "—"}</td>
@@ -362,17 +364,18 @@ export function exportarPDF(regs, sessao, vagas) {
     );
 
     doc.setFontSize(11);
-    doc.text("Resumo do relatório (dados do painel administrativo):", 14, 36);
+    doc.text("Resumo (calculado sobre as movimentações da conta lidas do banco):", 14, 36);
     doc.setFontSize(10);
-    doc.text(`• Veículos registrados: ${total}`, 18, 43);
+    doc.text(`• Entradas registradas: ${total}`, 18, 43);
     doc.text(`• Estacionados no momento: ${est}`, 18, 49);
     doc.text(`• Saídas concluídas: ${saidas}`, 18, 55);
     doc.text(`• Tempo médio de permanência: ${formatarMinutos(media)}`, 18, 61);
-    doc.text(`• Faturamento total (SUM valor_cobrado): ${brl(faturamento)}`, 18, 67);
-    doc.text(`• Cor mais frequente (GROUP BY): ${frequencia(regs, r => r.veiculo?.cor ?? "—")}`, 18, 73);
-    doc.text(`• Vaga mais utilizada (GROUP BY): ${frequencia(regs, r => rotuloVaga(r.vaga))}`, 18, 79);
+    doc.text(`• Faturamento total (soma de valor_cobrado): ${brl(faturamento)}`, 18, 67);
+    doc.text(`• Cor mais frequente: ${frequencia(regs, r => r.veiculo?.cor ?? "—")}`, 18, 73);
+    doc.text(`• Vaga mais utilizada: ${frequencia(regs, r => rotuloVaga(r.vaga))}`, 18, 79);
+    doc.text(`• Atendente com mais registros: ${frequencia(regs, r => r.funcionario?.nome ?? "—")}`, 18, 85);
 
-    // Tarifas por tipo de vaga (tabela tipo_vaga) e faturamento por tipo (GROUP BY)
+    // Tarifas por tipo de vaga (tabela tipo_vaga) e totais por tipo
     const porTipo = new Map();
     (vagas || []).forEach(v => {
         if (!v.tipo) return;
@@ -389,10 +392,10 @@ export function exportarPDF(regs, sessao, vagas) {
     });
 
     doc.setFontSize(11);
-    doc.text("Tarifas por tipo de vaga (vaga JOIN tipo_vaga, GROUP BY tipo):", 14, 89);
+    doc.text("Tarifas e totais por tipo de vaga (tarifas da tabela tipo_vaga):", 14, 95);
 
     doc.autoTable({
-        startY: 92,
+        startY: 98,
         head: [["Tipo", "Vagas", "Tarifa", "Movimentações", "Saídas", "Faturamento"]],
         body: [...porTipo.values()].map(t => [
             t.tipo.descricao,
@@ -405,7 +408,7 @@ export function exportarPDF(regs, sessao, vagas) {
         styles: { fontSize: 8 },
     });
 
-    const yNota = (doc.lastAutoTable?.finalY ?? 92) + 5;
+    const yNota = (doc.lastAutoTable?.finalY ?? 98) + 5;
     doc.setFontSize(8);
     doc.text(
         "Valor = (tempo em minutos / 60) x tarifa por hora da vaga. Vagas PCD e Idoso são isentas (tarifa R$ 0,00).",
@@ -414,11 +417,12 @@ export function exportarPDF(regs, sessao, vagas) {
 
     doc.autoTable({
         startY: yNota + 4,
-        head: [["Placa", "Cor", "Cliente", "Vaga · Tipo", "Entrada", "Saída", "Tempo (min)", "Valor", "Status"]],
+        head: [["Placa", "Cor", "Cliente", "Atendente", "Vaga · Tipo", "Entrada", "Saída", "Tempo (min)", "Valor", "Status"]],
         body: regs.map(r => [
             r.veiculo?.placa ?? "—",
             r.veiculo?.cor ?? "—",
             r.veiculo?.cliente?.nome ?? "—",
+            r.funcionario?.nome ?? "—",
             rotuloVaga(r.vaga),
             formatarHora(r.hora_entrada),
             r.hora_saida ? formatarHora(r.hora_saida) : "—",
@@ -444,9 +448,9 @@ export function exportarPDF(regs, sessao, vagas) {
         "1. Modelagem relacional: o banco (PostgreSQL/Supabase) tem 6 tabelas normalizadas — cliente, veiculo, funcionario, tipo_vaga, vaga e movimentacao — relacionadas por chaves estrangeiras (ex.: veiculo.cliente_id, movimentacao.veiculo_id/vaga_id/funcionario_id).",
         "2. INSERT (criação): ao entrar um veículo novo na simulação, o site faz um INSERT em 'veiculo' (se a placa ainda não existir) e um INSERT em 'movimentacao' com hora_entrada = now() e status 'ESTACIONADO'.",
         "3. UPDATE + TRIGGER (regra no banco): na saída, um UPDATE preenche hora_saida e status 'SAIU'; a TRIGGER 'trg_calcular_saida' calcula tempo_minutos e valor_cobrado automaticamente (tempo/60 x tarifa do tipo_vaga da vaga usada), sem lógica no front-end. Vagas PCD e Idoso têm tarifa R$ 0,00, por isso saem isentas.",
-        "4. SELECT com JOIN (consulta): o relatório junta movimentacao, veiculo, cliente, vaga, tipo_vaga e funcionario numa única consulta; este PDF aplica agregações COUNT (totais), AVG (tempo médio), SUM (faturamento) e GROUP BY (cor e vaga mais frequentes).",
+        "4. SELECT com JOIN (consulta): o relatório junta movimentacao, veiculo, cliente, vaga, tipo_vaga e funcionario numa única consulta (inclusive o atendente de cada entrada). Os totais deste PDF (contagens, média, soma e mais frequentes) são calculados sobre o resultado desse SELECT; as mesmas agregações em SQL (COUNT, AVG, SUM, GROUP BY) estão no script database/parksim_schema.sql.",
         "5. DELETE em cascata (ciclo de vida): ao clicar em Reiniciar, um DELETE em 'veiculo' remove apenas os veículos da conta logada e, via ON DELETE CASCADE, as movimentações associadas; recarregar a página não apaga nada, e as tabelas de cadastro (cliente, funcionario, vaga, tipo_vaga) são preservadas.",
-        "6. Segurança (Auth + RLS): o login usa Supabase Auth; políticas Row Level Security só permitem ler, inserir, atualizar e apagar registros da própria conta (user_id = auth.uid()) — por isso o painel fica travado sem login e visitantes não gravam dados.",
+        "6. Segurança (Auth + RLS): o login usa Supabase Auth. Pelas políticas Row Level Security, movimentações só podem ser lidas, inseridas e alteradas pela própria conta (user_id = auth.uid()), e veículos só podem ser criados e apagados por ela; as tabelas de cadastro têm leitura pública. Por isso o painel fica travado sem login e visitantes não gravam dados.",
         "7. Persistência em nuvem: durante o teste, os registros ficam salvos no Supabase e podem ser inspecionados ao vivo no Table Editor, evidenciando o banco relacional real por trás da simulação.",
     ];
 
