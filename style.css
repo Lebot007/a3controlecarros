@@ -439,7 +439,8 @@ h1 {
 }
 
 .vaga {
-    min-height: 96px;
+    min-height: 108px;
+    padding-bottom: 20px;
     border: 2px dashed rgba(255, 255, 255, 0.16);
     border-radius: 18px;
     background: rgba(255, 255, 255, 0.03);
@@ -457,6 +458,43 @@ h1 {
     color: rgba(255, 255, 255, 0.28);
     font-weight: 900;
     font-size: 1.05rem;
+}
+
+.vaga-tipo {
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    transform: translateX(-50%);
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    font-style: normal;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: #0b1220;
+    background: var(--azul);
+    pointer-events: none;
+}
+
+.vaga-tipo.tipo-coberta { background: #c4b5fd; }
+.vaga-tipo.tipo-pcd     { background: var(--amarelo); }
+.vaga-tipo.tipo-idoso   { background: #fdba74; }
+
+.legenda-tarifas {
+    margin-top: 10px;
+    gap: 10px 18px;
+}
+
+.legenda-tarifas .tarifa-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.legenda-tarifas .vaga-tipo {
+    position: static;
+    transform: none;
 }
 
 .vaga.ocupada {

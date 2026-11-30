@@ -12,6 +12,7 @@ const els = {
     estacionados: $("totalEstacionados"),
     saidas: $("totalSaidas"),
     tempoMedio: $("tempoMedio"),
+    faturamento: $("faturamentoTotal"),
 };
 
 let velocidadeAtual = 1;
@@ -69,6 +70,77 @@ export function setVelocidade(v) {
         btn.classList.toggle("ativo", btn.id === `btn${v}x`);
     });
 }
+
+/* ---------- tipo de vaga e tarifa ---------- */
+
+const brl = v => `R$ ${Number(v).toFixed(2).replace(".", ",")}`;
+
+// "6 · PCD"
+export function rotuloVaga(vaga) {
+    if (!vaga) return "—";
+    const tipo = vaga.tipo?.descricao;
+    return tipo ? `${vaga.numero} · ${tipo}` : String(vaga.numero);
+}
+
+// "R$ 6,00/h" ou "Isenta" (tarifa zero: PCD e Idoso)
+export function tarifaVaga(vaga) {
+    const vh = vaga?.tipo?.valor_hora;
+    if (vh === null || vh === undefined) return "—";
+    return Number(vh) === 0 ? "Isenta" : `${brl(vh)}/h`;
+}
+
+// Valor cobrado; quando a vaga é isenta, deixa claro o motivo do R$ 0,00
+export function textoValor(r) {
+    if (r.valor_cobrado === null || r.valor_cobrado === undefined) return "—";
+    const vh = r.vaga?.tipo?.valor_hora;
+    if (Number(r.valor_cobrado) === 0 && vh !== null && vh !== undefined && Number(vh) === 0) {
+        return `${brl(0)} (isenta ${r.vaga.tipo.descricao})`;
+    }
+    return brl(r.valor_cobrado);
+}
+
+// Escreve o tipo de cada vaga no mapa e monta a legenda de tarifas.
+// Os dados vêm do banco (vaga JOIN tipo_vaga), não ficam fixos no HTML.
+export function rotularVagas(vagas) {
+    const tipos = new Map();
+
+    vagas.forEach(v => {
+        const el = getVaga(v.numero);
+        if (!el || !v.tipo) return;
+
+        const tag = el.querySelector(".vaga-tipo") || document.createElement("span");
+        tag.className = `vaga-tipo tipo-${v.tipo.descricao.toLowerCase()}`;
+        tag.textContent = v.tipo.descricao;
+        el.appendChild(tag);
+        el.title = `Vaga ${v.numero} · ${v.tipo.descricao} · ${tarifaVaga(v)}`;
+
+        const t = tipos.get(v.tipo.descricao) || { tipo: v.tipo, numeros: [] };
+        t.numeros.push(v.numero);
+        tipos.set(v.tipo.descricao, t);
+    });
+
+    const legenda = $("legendaTarifas");
+    if (!legenda) return;
+
+    legenda.innerHTML = [...tipos.values()].map(({ tipo, numeros }) => `
+        <span class="tarifa-item">
+            <i class="vaga-tipo tipo-${tipo.descricao.toLowerCase()}">${tipo.descricao}</i>
+            ${numeros.length > 1 ? "vagas" : "vaga"} ${numeros.join(", ")} — ${tarifaVaga({ tipo })}
+        </span>
+    `).join("");
+    legenda.classList.toggle("oculto", tipos.size === 0);
+}
+
+// Mostra um carro já estacionado (restaurado do banco), sem animação
+export function mostrarEstacionado(cor, numero) {
+    const vaga = getVaga(numero);
+    if (!vaga || vaga.querySelector(".carro")) return;
+
+    vaga.appendChild(criarCarro(cor));
+    vaga.classList.add("ocupada");
+}
+
+/* ---------- painel ---------- */
 
 export function setPainelAberto(aberto, email) {
     $("painelTravado").classList.toggle("oculto", aberto);
@@ -195,10 +267,13 @@ export function atualizarRelatorio(regs) {
         ? Math.round(tempos.reduce((a, b) => a + b, 0) / tempos.length)
         : 0;
 
+    const faturamento = regs.reduce((soma, r) => soma + (Number(r.valor_cobrado) || 0), 0);
+
     els.total.textContent = total;
     els.estacionados.textContent = estacionados;
     els.saidas.textContent = saidas;
     els.tempoMedio.textContent = `${media} min`;
+    if (els.faturamento) els.faturamento.textContent = brl(faturamento);
 
     els.vazio.classList.toggle("oculto", total > 0);
 
@@ -211,10 +286,8 @@ export function atualizarRelatorio(regs) {
         const placa = r.veiculo?.placa ?? "—";
         const cor = r.veiculo?.cor ?? "—";
         const cliente = r.veiculo?.cliente?.nome ?? "—";
-        const vaga = r.vaga?.numero ?? "—";
-        const valor = r.valor_cobrado !== null && r.valor_cobrado !== undefined
-            ? `R$ ${Number(r.valor_cobrado).toFixed(2)}`
-            : "—";
+        const vaga = rotuloVaga(r.vaga);
+        const valor = textoValor(r);
 
         return `
             <tr class="${nova ? "linha-nova" : ""}">
@@ -255,7 +328,7 @@ function frequencia(regs, extrair) {
     return `${melhor} (${freq[melhor]}x)`;
 }
 
-export function exportarPDF(regs, sessao) {
+export function exportarPDF(regs, sessao, vagas) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
 
@@ -284,22 +357,62 @@ export function exportarPDF(regs, sessao) {
     doc.text(`• Estacionados no momento: ${est}`, 18, 49);
     doc.text(`• Saídas concluídas: ${saidas}`, 18, 55);
     doc.text(`• Tempo médio de permanência: ${media} min`, 18, 61);
-    doc.text(`• Faturamento total (SUM valor_cobrado): R$ ${faturamento.toFixed(2)}`, 18, 67);
+    doc.text(`• Faturamento total (SUM valor_cobrado): ${brl(faturamento)}`, 18, 67);
     doc.text(`• Cor mais frequente (GROUP BY): ${frequencia(regs, r => r.veiculo?.cor ?? "—")}`, 18, 73);
-    doc.text(`• Vaga mais utilizada (GROUP BY): ${frequencia(regs, r => r.vaga?.numero ?? "—")}`, 18, 79);
+    doc.text(`• Vaga mais utilizada (GROUP BY): ${frequencia(regs, r => rotuloVaga(r.vaga))}`, 18, 79);
+
+    // Tarifas por tipo de vaga (tabela tipo_vaga) e faturamento por tipo (GROUP BY)
+    const porTipo = new Map();
+    (vagas || []).forEach(v => {
+        if (!v.tipo) return;
+        const t = porTipo.get(v.tipo.descricao) || { tipo: v.tipo, numeros: [], usos: 0, saidas: 0, total: 0 };
+        t.numeros.push(v.numero);
+        porTipo.set(v.tipo.descricao, t);
+    });
+    regs.forEach(r => {
+        const t = r.vaga?.tipo && porTipo.get(r.vaga.tipo.descricao);
+        if (!t) return;
+        t.usos++;
+        if (r.status === "SAIU") t.saidas++;
+        t.total += Number(r.valor_cobrado) || 0;
+    });
+
+    doc.setFontSize(11);
+    doc.text("Tarifas por tipo de vaga (vaga JOIN tipo_vaga, GROUP BY tipo):", 14, 89);
 
     doc.autoTable({
-        startY: 86,
-        head: [["Placa", "Cor", "Cliente", "Vaga", "Entrada", "Saída", "Tempo (min)", "Valor", "Status"]],
+        startY: 92,
+        head: [["Tipo", "Vagas", "Tarifa", "Movimentações", "Saídas", "Faturamento"]],
+        body: [...porTipo.values()].map(t => [
+            t.tipo.descricao,
+            t.numeros.join(", "),
+            tarifaVaga({ tipo: t.tipo }),
+            String(t.usos),
+            String(t.saidas),
+            brl(t.total),
+        ]),
+        styles: { fontSize: 8 },
+    });
+
+    const yNota = (doc.lastAutoTable?.finalY ?? 92) + 5;
+    doc.setFontSize(8);
+    doc.text(
+        "Valor = (tempo em minutos / 60) x tarifa por hora da vaga. Vagas PCD e Idoso são isentas (tarifa R$ 0,00).",
+        14, yNota
+    );
+
+    doc.autoTable({
+        startY: yNota + 4,
+        head: [["Placa", "Cor", "Cliente", "Vaga · Tipo", "Entrada", "Saída", "Tempo (min)", "Valor", "Status"]],
         body: regs.map(r => [
             r.veiculo?.placa ?? "—",
             r.veiculo?.cor ?? "—",
             r.veiculo?.cliente?.nome ?? "—",
-            r.vaga?.numero ?? "—",
+            rotuloVaga(r.vaga),
             formatarHora(r.hora_entrada),
             r.hora_saida ? formatarHora(r.hora_saida) : "—",
             r.tempo_minutos !== null ? String(r.tempo_minutos) : "—",
-            r.valor_cobrado !== null && r.valor_cobrado !== undefined ? `R$ ${Number(r.valor_cobrado).toFixed(2)}` : "—",
+            textoValor(r),
             r.status === "SAIU" ? "Saiu" : "Estacionado",
         ]),
         styles: { fontSize: 7 },
@@ -319,8 +432,8 @@ export function exportarPDF(regs, sessao) {
     const conceitos = [
         "1. Modelagem relacional: o banco (PostgreSQL/Supabase) tem 6 tabelas normalizadas — cliente, veiculo, funcionario, tipo_vaga, vaga e movimentacao — relacionadas por chaves estrangeiras (ex.: veiculo.cliente_id, movimentacao.veiculo_id/vaga_id/funcionario_id).",
         "2. INSERT (criação): ao entrar um veículo novo na simulação, o site faz um INSERT em 'veiculo' (se a placa ainda não existir) e um INSERT em 'movimentacao' com hora_entrada = now() e status 'ESTACIONADO'.",
-        "3. UPDATE + TRIGGER (regra no banco): na saída, um UPDATE preenche hora_saida e status 'SAIU'; a TRIGGER 'trg_calcular_saida' calcula tempo_minutos e valor_cobrado automaticamente (usando a tarifa de tipo_vaga), sem lógica no front-end.",
-        "4. SELECT com JOIN (consulta): o relatório junta movimentacao, veiculo, cliente, vaga e funcionario numa única consulta; este PDF aplica agregações COUNT (totais), AVG (tempo médio), SUM (faturamento) e GROUP BY (cor e vaga mais frequentes).",
+        "3. UPDATE + TRIGGER (regra no banco): na saída, um UPDATE preenche hora_saida e status 'SAIU'; a TRIGGER 'trg_calcular_saida' calcula tempo_minutos e valor_cobrado automaticamente (tempo/60 x tarifa do tipo_vaga da vaga usada), sem lógica no front-end. Vagas PCD e Idoso têm tarifa R$ 0,00, por isso saem isentas.",
+        "4. SELECT com JOIN (consulta): o relatório junta movimentacao, veiculo, cliente, vaga, tipo_vaga e funcionario numa única consulta; este PDF aplica agregações COUNT (totais), AVG (tempo médio), SUM (faturamento) e GROUP BY (cor e vaga mais frequentes).",
         "5. DELETE em cascata (ciclo de vida): ao clicar em Reiniciar, um DELETE em 'veiculo' remove apenas os veículos da conta logada e, via ON DELETE CASCADE, as movimentações associadas; recarregar a página não apaga nada, e as tabelas de cadastro (cliente, funcionario, vaga, tipo_vaga) são preservadas.",
         "6. Segurança (Auth + RLS): o login usa Supabase Auth; políticas Row Level Security só permitem ler, inserir, atualizar e apagar registros da própria conta (user_id = auth.uid()) — por isso o painel fica travado sem login e visitantes não gravam dados.",
         "7. Persistência em nuvem: durante o teste, os registros ficam salvos no Supabase e podem ser inspecionados ao vivo no Table Editor, evidenciando o banco relacional real por trás da simulação.",

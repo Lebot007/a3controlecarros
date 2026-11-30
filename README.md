@@ -49,3 +49,16 @@ trigger de cálculo de tempo/valor na saída, políticas de segurança (RLS) por
 conta e a carga inicial de homologação, além das consultas estratégicas com
 JOIN. Para reproduzir o banco usado pelo site, execute o script no SQL Editor
 de um projeto Supabase e configure a URL/chave em `js/config.js`.
+
+## Tarifas por tipo de vaga
+
+| Tipo | Vagas | Tarifa |
+| --- | --- | --- |
+| Comum | 1, 2, 3, 8 | R$ 6,00/h |
+| Coberta | 4, 5 | R$ 9,00/h |
+| PCD | 6 | Isenta (R$ 0,00) |
+| Idoso | 7 | Isenta (R$ 0,00) |
+
+O valor é calculado pela trigger `trg_calcular_saida`: `(tempo em minutos / 60) x tarifa por hora da vaga`.
+Por isso os carros das vagas PCD e Idoso saem com R$ 0,00. O mapa, o painel e o PDF mostram o tipo
+de cada vaga (lido do banco, `vaga JOIN tipo_vaga`) e marcam esses valores como isentos.

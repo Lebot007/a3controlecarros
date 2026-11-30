@@ -12,6 +12,64 @@ async function refrescarRelatorio() {
     ui.atualizarRelatorio(data || []);
 }
 
+/* ---------- reconciliação pátio x banco ----------
+   Movimentações abertas (sem hora_saida) cujo carro não está no pátio
+   viram "fantasmas": o painel mostraria mais carros estacionados do que
+   vagas existem. Isso acontecia ao recarregar a página ou sair da conta
+   no meio da simulação. Aqui, ao entrar na conta (ou recarregar logado):
+   - a movimentação aberta mais recente de cada vaga livre volta para o
+     pátio e sai normalmente quando o tempo dela acabar;
+   - as demais (vaga já ocupada por outro carro) são encerradas: o carro
+     saiu antes de o próximo ocupar a vaga. A TRIGGER calcula tempo e valor. */
+
+let reconciliando = null;
+
+function reconciliarPatio() {
+    if (!reconciliando) {
+        reconciliando = reconciliar().finally(() => { reconciliando = null; });
+    }
+    return reconciliando;
+}
+
+async function reconciliar() {
+    if (!usuarioId) return;
+
+    const { data, error } = await banco.buscarAbertas(usuarioId);
+    if (error || !data?.length) return;
+
+    const noPatio = simulacao.listarEstacionados();
+    const placasNoPatio = new Set(noPatio.map(c => c.placa));
+    const vagasOcupadas = new Set(noPatio.map(c => c.vaga));
+    const agora = Date.now();
+    const restaurar = [];
+    const encerrar = [];
+
+    // data vem da mais recente para a mais antiga
+    data.forEach((m, i) => {
+        const placa = m.veiculo?.placa;
+        const vaga = m.vaga?.numero;
+        if (placasNoPatio.has(placa)) return; // o carro ainda está no pátio
+
+        // 1 s real = 1 min simulado (na velocidade 1x)
+        const decorrido = Math.min(240, (agora - new Date(m.hora_entrada).getTime()) / 1000);
+
+        if (vaga && !vagasOcupadas.has(vaga)) {
+            vagasOcupadas.add(vaga);
+            restaurar.push({ movId: m.id, horaEntrada: m.hora_entrada, placa, cor: m.veiculo?.cor, modelo: m.veiculo?.modelo, vaga, decorrido });
+            return;
+        }
+
+        // Vaga ocupada: o carro saiu antes da próxima entrada nessa vaga
+        const proxima = data.slice(0, i).reverse().find(o => o.vaga?.numero === vaga);
+        const ate = proxima ? new Date(proxima.hora_entrada).getTime() : agora;
+        const minutos = Math.min(240, Math.max(1, (ate - new Date(m.hora_entrada).getTime()) / 1000));
+        encerrar.push(banco.encerrarMovimentacao(m.id, m.hora_entrada, usuarioId, minutos));
+    });
+
+    simulacao.restaurar(restaurar).forEach(c => ui.mostrarEstacionado(c.cor, c.vaga));
+    await Promise.all(encerrar);
+}
+
 async function aplicarAuth(session) {
     painelAberto = !!session;
     usuarioId = session?.user?.id ?? null;
@@ -20,6 +78,7 @@ async function aplicarAuth(session) {
     if (painelAberto) {
         // Ao entrar na conta, o relatório é recarregado do banco:
         // os dados salvos anteriormente voltam a aparecer.
+        await reconciliarPatio();
         await refrescarRelatorio();
     } else {
         ui.atualizarRelatorio([]);
@@ -83,10 +142,14 @@ const simulacao = criarSimulacao({
 
     aoSairCarro: carro => {
         if (usuarioId) {
-            banco
-                // 1 segundo de simulação = 1 minuto de permanência
-                .registrarSaida(carro.placa, banco.getSessaoAtual(), usuarioId, carro.momento - carro.entrou)
-                .then(refrescarRelatorio);
+            // 1 segundo de simulação = 1 minuto de permanência
+            const minutos = carro.momento - carro.entrou;
+            const saida = carro.movId
+                // carro restaurado do banco: já sabemos qual movimentação fechar
+                ? banco.encerrarMovimentacao(carro.movId, carro.horaEntrada, usuarioId, minutos)
+                : banco.registrarSaida(carro.placa, banco.getSessaoAtual(), usuarioId, minutos);
+
+            saida.then(refrescarRelatorio);
         }
 
         ui.animarSaida(carro.vaga);
@@ -144,7 +207,7 @@ document.getElementById("btnSair").addEventListener("click", async () => {
 document.getElementById("btnExportar").addEventListener("click", async () => {
     const sessao = banco.getSessaoAtual();
     const { data } = await banco.buscarMovimentacoes(usuarioId);
-    ui.exportarPDF(data || [], sessao);
+    ui.exportarPDF(data || [], sessao, banco.getVagas());
 });
 
 /* ---------- início: NÃO apaga mais nada do banco ----------
@@ -155,6 +218,7 @@ document.getElementById("btnExportar").addEventListener("click", async () => {
 
 async function iniciarApp() {
     await banco.carregarReferencias();
+    ui.rotularVagas(banco.getVagas());
 
     ui.setVelocidade(1);
     await aplicarAuth(await banco.sessaoAtiva());

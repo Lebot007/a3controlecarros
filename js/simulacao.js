@@ -138,6 +138,34 @@ export function criarSimulacao(ev) {
         ev.aoTick?.(0);
     }
 
+    // Recoloca no pátio carros que já estavam estacionados no banco
+    // (movimentação aberta). "decorrido" = minutos simulados que o carro já
+    // passou na vaga; a saída é sorteada de forma que a permanência total
+    // continue dentro da faixa normal da simulação.
+    function restaurar(lista) {
+        const ocupadas = new Set(estacionados.map(c => c.vaga));
+        const aceitos = [];
+
+        for (const r of lista) {
+            if (ocupadas.has(r.vaga) || estacionados.length >= CONFIG.totalVagas) continue;
+
+            const decorrido = Math.max(0, r.decorrido || 0);
+            const entrou = tempo - decorrido;
+            const saiEm = Math.max(entrou + aleatorio(...CONFIG.permanencia), tempo + aleatorio(3, 15));
+            const carro = { placa: r.placa, cor: r.cor, modelo: r.modelo, vaga: r.vaga, movId: r.movId, horaEntrada: r.horaEntrada, entrou, saiEm };
+
+            estacionados.push(carro);
+            ocupadas.add(r.vaga);
+            aceitos.push(carro);
+        }
+
+        return aceitos;
+    }
+
+    function listarEstacionados() {
+        return estacionados.map(c => ({ placa: c.placa, vaga: c.vaga }));
+    }
+
     function setVelocidade(v) {
         velocidade = v;
     }
@@ -155,6 +183,8 @@ export function criarSimulacao(ev) {
         pausar,
         reiniciar,
         setVelocidade,
+        restaurar,
+        listarEstacionados,
         estaFinalizada,
         estaRodando,
     };

@@ -50,7 +50,10 @@ let cacheClientes = [];
 export async function carregarReferencias() {
     const [{ data: vagas, error: e1 }, { data: funcionarios, error: e2 }, { data: clientes, error: e3 }] =
         await Promise.all([
-            supabase.from("vaga").select("id, numero").order("numero"),
+            supabase
+                .from("vaga")
+                .select("id, numero, tipo:tipo_vaga_id ( descricao, valor_hora )")
+                .order("numero"),
             supabase.from("funcionario").select("id"),
             supabase.from("cliente").select("id"),
         ]);
@@ -62,6 +65,12 @@ export async function carregarReferencias() {
     cacheVagas = vagas || [];
     cacheFuncionarios = funcionarios || [];
     cacheClientes = clientes || [];
+}
+
+// Vagas com o tipo e a tarifa por hora (JOIN vaga → tipo_vaga), usadas
+// para rotular o mapa e explicar o valor cobrado no painel e no PDF.
+export function getVagas() {
+    return cacheVagas;
 }
 
 function vagaIdPorNumero(numero) {
@@ -199,9 +208,47 @@ export async function buscarMovimentacoes(user_id) {
                 cor,
                 cliente:cliente_id ( nome )
             ),
-            vaga:vaga_id ( numero ),
+            vaga:vaga_id (
+                numero,
+                tipo:tipo_vaga_id ( descricao, valor_hora )
+            ),
             funcionario:funcionario_id ( nome )
         `)
         .eq("user_id", user_id)
         .order("hora_entrada", { ascending: false });
+}
+
+// Movimentações ainda abertas (sem hora_saida) da conta logada, com a
+// placa/cor/modelo e a vaga. Usado para reconciliar o banco com o pátio
+// quando a página é recarregada ou quando se faz login no meio da simulação.
+export async function buscarAbertas(user_id) {
+    if (!user_id) return { data: [], error: null };
+
+    return await supabase
+        .from("movimentacao")
+        .select(`
+            id,
+            hora_entrada,
+            veiculo:veiculo_id ( placa, cor, modelo ),
+            vaga:vaga_id ( numero )
+        `)
+        .eq("user_id", user_id)
+        .is("hora_saida", null)
+        .order("hora_entrada", { ascending: false });
+}
+
+// Fecha uma movimentação aberta que não tem mais carro no pátio
+// (ex.: a página foi recarregada ou a conta saiu antes de o carro sair).
+// Igual ao registrarSaida: o site só informa hora_saida; tempo_minutos e
+// valor_cobrado continuam sendo calculados pela TRIGGER.
+export async function encerrarMovimentacao(id, hora_entrada, user_id, minutos) {
+    const m = Math.max(1, Math.round(Number(minutos) || 0));
+    const horaSaida = new Date(new Date(hora_entrada).getTime() + m * 60000);
+
+    return await supabase
+        .from("movimentacao")
+        .update({ hora_saida: horaSaida.toISOString(), status: "SAIU" })
+        .eq("id", id)
+        .eq("user_id", user_id)
+        .is("hora_saida", null);
 }

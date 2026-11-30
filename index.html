@@ -108,6 +108,8 @@
                     <span><i class="ponto ponto-ocupado"></i>Ocupada</span>
                     <span><i class="ponto ponto-saida"></i>Saindo</span>
                 </div>
+
+                <div id="legendaTarifas" class="legenda legenda-tarifas oculto" aria-label="Tipos de vaga e tarifas"></div>
             </section>
 
             <aside class="admin card" aria-label="Painel administrativo">
@@ -156,6 +158,11 @@
                             <span id="tempoMedio">0 min</span>
                             <small>Tempo médio</small>
                         </article>
+
+                        <article class="card-mini">
+                            <span id="faturamentoTotal">R$ 0,00</span>
+                            <small>Faturamento</small>
+                        </article>
                     </div>
 
                     <div class="tabela-wrapper" tabindex="0">
@@ -165,7 +172,7 @@
                                     <th>Placa</th>
                                     <th>Cor</th>
                                     <th>Cliente</th>
-                                    <th>Vaga</th>
+                                    <th>Vaga · Tipo</th>
                                     <th>Entrada</th>
                                     <th>Saída</th>
                                     <th>Tempo</th>
